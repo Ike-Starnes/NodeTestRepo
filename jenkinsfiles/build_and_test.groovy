@@ -44,30 +44,31 @@ pipeline {
         stage('Run Tests') {
             steps {
                 dir('src/minimal-node-app') {
+                    script {
+                        try {
+                            sh 'npm run test:all'
+                        } catch (e) {
+                            //junit testResults: 'test-results/**/*.xml', allowEmptyResults: true
+                        
+                            sh '''
+                                echo "===== TEST RESULTS ====="
+                                find test-results -type f | sort
+                            '''
 
-                    try {
-                        sh 'npm run test:all'
-                    } catch (e) {
-                        //junit testResults: 'test-results/**/*.xml', allowEmptyResults: true
-                    
-                        sh '''
-                            echo "===== TEST RESULTS ====="
-                            find test-results -type f | sort
-                        '''
+                            stash name: 'test-results', includes: "test-results/**/*", allowEmpty: true
 
-                        stash name: 'test-results', includes: "test-results/**/*", allowEmpty: true
+                            publishHTML([
+                                reportDir: 'test-results/playwright/report',
+                                reportFiles: 'index.html',
+                                reportName: 'Playwright Report',
+                                allowMissing: true,
+                                keepAll: true,
+                                alwaysLinkToLastBuild: true,
+                                useWrapperFileDirectly: true
+                            ])
 
-                        publishHTML([
-                            reportDir: 'test-results/playwright/report',
-                            reportFiles: 'index.html',
-                            reportName: 'Playwright Report',
-                            allowMissing: true,
-                            keepAll: true,
-                            alwaysLinkToLastBuild: true,
-                            useWrapperFileDirectly: true
-                        ])
-
-                        throw e
+                            throw e
+                        }
                     }
                 }
             }
