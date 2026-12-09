@@ -3,7 +3,13 @@
 def actualBranch = (env.CHANGE_BRANCH ?: (env.BRANCH_NAME ?: 'main'))
 
 pipeline {
-    agent none
+    agent {
+        docker {
+            image 'mcr.microsoft.com/playwright:v1.63.0-noble'
+            // Optional: Uncomment the line below if your Jenkins controller requires a specific node label to run Docker
+            // label 'linux_fleet' 
+        }
+    }
 
     options {
         quietPeriod(60)
@@ -18,84 +24,37 @@ pipeline {
     }
 
     stages {
-        stage('Build and Test') {
-            agent {
-                docker {
-                    image 'mcr.microsoft.com/playwright:v1.63.0-noble'
-                }
-            }
-
-            stages {
-                stage('Checkout Repo') {
-                    steps {
-                        script {
-                            gitCheckout(repo: env.GIT_REPO, branch: actualBranch, skipTriggerCheck: true)
-                        }
-                    }
-                }
-
-                stage('Install Dependencies') {
-                    steps {
-                        dir('src/minimal-node-app') {
-                            sh 'npm ci'
-                            //sh 'npx playwright install --with-deps'
-                        }
-                    }
-                }
-
-                stage('Run Tests') {
-                    steps {
-                        dir('src/minimal-node-app') {
-                            sh 'npm run test:all'
-
-                            sh '''
-                                echo "===== TEST RESULTS ====="
-                                find test-results -type f | sort
-                            '''
-
-                            stash name: 'test-results', includes: "test-results/**/*", allowEmpty: true
-
-                            publishHTML([
-                                reportDir: 'test-results/playwright/report',
-                                reportFiles: 'index.html',
-                                reportName: 'Playwright Report',
-                                allowMissing: true,
-                                keepAll: true,
-                                alwaysLinkToLastBuild: true,
-                                useWrapperFileDirectly: true
-                            ])
-                        }
-                    }
+        stage('Checkout Repo') {
+            steps {
+                script {
+                    gitCheckout(repo: env.GIT_REPO, branch: actualBranch, skipTriggerCheck: true)
                 }
             }
         }
-    }
-    post {
-        always {
-            node('linux_fleet') {
-                script {
-                    dir('unstash') {
-                        echo 'Before unstash'
-                        unstash 'test-results'
-                        echo 'After unstash'
-                        def allureResults = []
-                        allureResults << [
-                            path: 'test-results'
-                        ]
-                        allure(includeProperties: false, results: allureResults)
-                        def archiveFolder = 'test-results'
-                        //junit testResults: 'test-results/**/*.xml', allowEmptyResults: true
-                        def results = junit(
-                            testResults: "${archiveFolder}/**/*.xml",
-                            testDataPublishers: [[$class: 'AttachmentPublisher']],
-                            allowEmptyResults: true,
-                            skipPublishingChecks: true)
-                        stashTestResults(results, suiteName, 1, archiveFolder)
-                        reportTestResultsForSuite(suiteName, 1)
-                    }
+
+        stage('Install Dependencies') {
+            steps {
+                dir('src/minimal-node-app') {
+                    sh 'npm ci'
+                    //sh 'npx playwright install --with-deps'
+                }
+            }
+        }
+
+        stage('Run Tests') {
+            steps {
+                dir('src/minimal-node-app') {
+                    sh 'npm run test:all'
+
+                    sh '''
+                        echo "===== TEST RESULTS ====="
+                        find test-results -type f | sort
+                    '''
+
+                    stash name: 'test-results', includes: "test-results/**/*", allowEmpty: true
 
                     publishHTML([
-                        reportDir: 'src/minimal-node-app/test-results/playwright/report',
+                        reportDir: 'test-results/playwright/report',
                         reportFiles: 'index.html',
                         reportName: 'Playwright Report',
                         allowMissing: true,
@@ -103,37 +62,71 @@ pipeline {
                         alwaysLinkToLastBuild: true,
                         useWrapperFileDirectly: true
                     ])
-
-                    publishHTML([
-                        reportDir: 'src/test-html',
-                        reportFiles: 'test-html.html',
-                        reportName: 'LEADTOOLS Website',
-                        allowMissing: true,
-                        keepAll: true,
-                        alwaysLinkToLastBuild: true,
-                        useWrapperFileDirectly: true
-                    ])
-
-                    def suite = 'Playwright Tests'
-
-                    publishChecks(
-                        name: 'ci/jenkins: ' + suite,
-
-                        title: env.CHANGE_ID ? "[PR #${env.CHANGE_ID}] ${suite}" : suite,
-
-                        summary: """
-                        Summary goes here.
-                        """.stripIndent(),
-
-                        text: checkText ? "## First Failure\n\n${checkText}" : "All tests passed.",
-
-                        status: 'COMPLETED',
-
-                        conclusion: (failCount > 0 || incompleteResults)
-                            ? 'FAILURE'
-                            : 'SUCCESS',
-                    )
                 }
+            }
+        }
+    }
+    post {
+        always {
+            script {
+                def suite = 'Playwright Tests'
+                dir('unstash') {
+                    echo 'Before unstash'
+                    unstash 'test-results'
+                    echo 'After unstash'
+                    def allureResults = []
+                    allureResults << [
+                        path: 'test-results'
+                    ]
+                    allure(includeProperties: false, results: allureResults)
+                    def archiveFolder = 'test-results'
+                    //junit testResults: 'test-results/**/*.xml', allowEmptyResults: true
+                    def results = junit(
+                        testResults: "${archiveFolder}/**/*.xml",
+                        testDataPublishers: [[$class: 'AttachmentPublisher']],
+                        allowEmptyResults: true,
+                        skipPublishingChecks: true)
+                    stashTestResults(results, suiteName, 1, archiveFolder)
+                    reportTestResultsForSuite(suiteName, 1)
+                }
+
+                publishHTML([
+                    reportDir: 'src/minimal-node-app/test-results/playwright/report',
+                    reportFiles: 'index.html',
+                    reportName: 'Playwright Report',
+                    allowMissing: true,
+                    keepAll: true,
+                    alwaysLinkToLastBuild: true,
+                    useWrapperFileDirectly: true
+                ])
+
+                publishHTML([
+                    reportDir: 'src/test-html',
+                    reportFiles: 'test-html.html',
+                    reportName: 'LEADTOOLS Website',
+                    allowMissing: true,
+                    keepAll: true,
+                    alwaysLinkToLastBuild: true,
+                    useWrapperFileDirectly: true
+                ])
+
+                publishChecks(
+                    name: 'ci/jenkins: ' + suite,
+
+                    title: env.CHANGE_ID ? "[PR #${env.CHANGE_ID}] ${suite}" : suite,
+
+                    summary: """
+                    Summary goes here.
+                    """.stripIndent(),
+
+                    text: checkText ? "## First Failure\n\n${checkText}" : "All tests passed.",
+
+                    status: 'COMPLETED',
+
+                    conclusion: (failCount > 0 || incompleteResults)
+                        ? 'FAILURE'
+                        : 'SUCCESS',
+                )
             }
         }
     }
