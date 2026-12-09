@@ -15,7 +15,7 @@ pipeline {
         quietPeriod(60)
         disableConcurrentBuilds()
         timeout(time: 5, unit: 'MINUTES')
-        skipDefaultCheckout()
+        //skipDefaultCheckout()
         // Optional: Uncomment below if your Jenkins GitHub Branch Source plugin version supports disabling default checks via pipeline options
         // disableGitHubStatus()
     }
@@ -26,13 +26,13 @@ pipeline {
     }
 
     stages {
-        stage('Checkout Repo') {
-            steps {
-                script {
-                    gitCheckout(repo: env.GIT_REPO, branch: actualBranch, skipTriggerCheck: true)
-                }
-            }
-        }
+        // stage('Checkout Repo') {
+        //     steps {
+        //         script {
+        //             gitCheckout(repo: env.GIT_REPO, branch: actualBranch, skipTriggerCheck: true)
+        //         }
+        //     }
+        // }
 
         stage('Install Dependencies') {
             steps {
@@ -152,7 +152,7 @@ def reportTestResultsForSuite(String suite, int maxShards) {
     }
 }
 
-def stashTestResults(def results, String suiteName, int shardNumber, String archiveFolder) {
+def stashTestResults(def results, String suiteName, int shardNumber, String testResultsFolder) {
     try {
         unstash 'tests-executed-marker'
     } catch (ignored) {
@@ -170,23 +170,38 @@ def stashTestResults(def results, String suiteName, int shardNumber, String arch
     if (results.failCount > 0) {
         def firstFailure = ''
         def failMessage = ''
-        def xmlFiles = findFiles(glob: "${archiveFolder}/**/*.xml")
+        def xmlFiles = findFiles(glob: "${testResultsFolder}/**/*.xml")
 
         if (xmlFiles.length > 0) {
-            def xml = readFile(file: xmlFiles[0].path)
-            def match = (xml =~ /(?s)<testcase\b[^>]*name="([^"]+)"[^>]*>.*?<failure\b[^>]*message="([^"]+)"[^>]*>(.*?)<\/failure>/)
-            if (match.find()) {
-                firstFailure = match.group(1)
-                def failureBody = match.group(3)
-                def errorMatch = (failureBody =~ /Error:\s*([^\r\n]+)/)
-                if (errorMatch.find()) {
-                    failMessage = errorMatch.group(1).trim()
-                } else {
-                    failMessage = match.group(2)
+            for (def file : xmlFiles) {
+                def xml = readFile(file: file.path)
+            def tcMatch = (xml =~ /(?s)<testcase\b([^>]*)>(.*?)<\/testcase>/)
+            while (tcMatch.find()) {
+                def tcAttrs = tcMatch.group(1)
+                def tcBody = tcMatch.group(2)
+                def failMatch = (tcBody =~ /(?s)<failure\b([^>]*)>(.*?)<\/failure>/)
+                if (failMatch.find()) {
+                    def nameMatch = (tcAttrs =~ /\bname="([^"]+)"/)
+                    firstFailure = nameMatch.find() ? nameMatch.group(1) : 'Unknown test'
+                    def failAttrs = failMatch.group(1)
+                    def failureBody = failMatch.group(2)
+                    def errorMatch = (failureBody =~ /Error:\s*([^\r\n]+)/)
+                    if (errorMatch.find()) {
+                        failMessage = errorMatch.group(1).trim()
+                    }
+                    else {
+                        def msgMatch = (failAttrs =~ /\bmessage="([^"]+)"/)
+                        failMessage = msgMatch.find() ? msgMatch.group(1).trim() : failureBody.take(200).trim()
+                    }
+                    break
                 }
-            } else {
-                failMessage = 'A failed test was reported, but its failure details could not be parsed from the JUnit XML'
             }
+            if (!firstFailure.isEmpty()) {
+                break
+            }
+        }
+        if (firstFailure.isEmpty()) {
+            failMessage = 'A failed test was reported, but its failure details could not be parsed from the JUnit XML'
         } else {
             failMessage = 'JUnit XML report was not found'
         }
