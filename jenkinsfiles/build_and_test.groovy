@@ -175,34 +175,38 @@ def stashTestResults(def results, String suiteName, int shardNumber, String test
         if (xmlFiles.length > 0) {
             for (def file : xmlFiles) {
                 def xml = readFile(file: file.path)
-            def tcMatch = (xml =~ /(?s)<testcase\b([^>]*)>(.*?)<\/testcase>/)
-            while (tcMatch.find()) {
-                def tcAttrs = tcMatch.group(1)
-                def tcBody = tcMatch.group(2)
-                def failMatch = (tcBody =~ /(?s)<failure\b([^>]*)>(.*?)<\/failure>/)
-                if (failMatch.find()) {
-                    def nameMatch = (tcAttrs =~ /\bname="([^"]+)"/)
-                    firstFailure = nameMatch.find() ? nameMatch.group(1) : 'Unknown test'
-                    def failAttrs = failMatch.group(1)
-                    def failureBody = failMatch.group(2)
-                    def errorMatch = (failureBody =~ /Error:\s*([^\r\n]+)/)
-                    if (errorMatch.find()) {
-                        failMessage = errorMatch.group(1).trim()
+                // Match any <testcase> block that contains a <failure> element
+                def tcMatch = (xml =~ /(?s)<testcase\b([^>]*)>(.*?)<\/testcase>/)
+                while (tcMatch.find()) {
+                    def tcAttrs = tcMatch.group(1)
+                    def tcBody = tcMatch.group(2)
+                    def failMatch = (tcBody =~ /(?s)<failure\b([^>]*)>(.*?)<\/failure>/)
+                    if (failMatch.find()) {
+                        def nameMatch = (tcAttrs =~ /\bname="([^"]+)"/)
+                        firstFailure = nameMatch.find() ? nameMatch.group(1) : 'Unknown test'
+                        def failAttrs = failMatch.group(1)
+                        def failureBody = failMatch.group(2)
+                        def errorMatch = (failureBody =~ /Error:\s*([^\r\n]+)/)
+                        if (errorMatch.find()) {
+                            failMessage = errorMatch.group(1).trim()
+                        }
+                        else {
+                            def msgMatch = (failAttrs =~ /\bmessage="([^"]+)"/)
+                            failMessage = msgMatch.find() ? msgMatch.group(1).trim() : failureBody.take(200).trim()
+                        }
+                        break
                     }
-                    else {
-                        def msgMatch = (failAttrs =~ /\bmessage="([^"]+)"/)
-                        failMessage = msgMatch.find() ? msgMatch.group(1).trim() : failureBody.take(200).trim()
-                    }
+                }
+                if (!firstFailure.isEmpty()) {
                     break
                 }
             }
-            if (!firstFailure.isEmpty()) {
-                break
+
+            if (firstFailure.isEmpty()) {
+                failMessage = 'A failed test was reported, but its failure details could not be parsed from the JUnit XML'
             }
         }
-        if (firstFailure.isEmpty()) {
-            failMessage = 'A failed test was reported, but its failure details could not be parsed from the JUnit XML'
-        } else {
+        else {
             failMessage = 'JUnit XML report was not found'
         }
 
