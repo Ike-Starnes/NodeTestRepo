@@ -113,9 +113,11 @@ def reportTestResultsForSuite(String suite, int maxShards) {
 
                         if (results.failCount.toInteger() > 0 && checkText.isEmpty()) {
                             checkText =
-                            """Shard ${results.failShard}
-                            Test: ${results.firstFailure}
-                            Error: ${results.failMessage}
+                            """${suite} - Shard ${results.failShard}
+                            ## Test:
+                            `${results.firstFailure}`
+                            ## Error:
+                            ```${results.failMessage}```
                             """.stripIndent()
                         }
                     } catch (e) {
@@ -142,7 +144,7 @@ def reportTestResultsForSuite(String suite, int maxShards) {
                     Skipped: ${skipCount}
                     Total: ${totalCount}
                 """.stripIndent(),
-                text: checkText ? "## First Failure\n\n${checkText}" : "All tests passed.",
+                text: checkText ? "# First Failure\n\n${checkText}" : "All tests passed.",
                 status: 'COMPLETED',
                 conclusion: (failCount > 0 || incompleteResults) ? 'FAILURE' : 'SUCCESS'
             )
