@@ -89,9 +89,9 @@ pipeline {
                             testResults: "${archiveFolder}/**/*.xml",
                             testDataPublishers: [[$class: 'AttachmentPublisher']],
                             allowEmptyResults: true,
-                            skipPublishingChecks: false)
-                        //stashTestResults(results, suiteName, 1, archiveFolder)
-                        //reportTestResultsForSuite(suiteName, 1)
+                            skipPublishingChecks: true)
+                        stashTestResults(results, suiteName, 1, archiveFolder)
+                        reportTestResultsForSuite(suiteName, 1)
                     }
 
                     publishHTML([
