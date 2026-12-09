@@ -48,14 +48,23 @@ pipeline {
                         try {
                             sh 'npm run test:all'
                         } catch (e) {
+                            def suiteName = 'Playwright Tests'
+
                             //junit testResults: 'test-results/**/*.xml', allowEmptyResults: true
+                            //stash name: 'test-results', includes: "test-results/**/*", allowEmpty: true
                         
                             sh '''
                                 echo "===== TEST RESULTS ====="
                                 find test-results -type f | sort
                             '''
-
-                            stash name: 'test-results', includes: "test-results/**/*", allowEmpty: true
+                            def archiveFolder = 'test-results'
+                            def results = junit(
+                                testResults: "${archiveFolder}/**/*.xml",
+                                testDataPublishers: [[$class: 'AttachmentPublisher']],
+                                allowEmptyResults: true,
+                                skipPublishingChecks: true
+                            )
+                            stashTestResults(results, suiteName, 1, archiveFolder)
 
                             publishHTML([
                                 reportDir: 'test-results/playwright/report',
@@ -77,51 +86,38 @@ pipeline {
     post {
         always {
             script {
-                def suite = 'Playwright Tests'
+                def suiteName = 'Playwright Tests'
                 dir('unstash') {
                     echo 'Before unstash'
-                    unstash 'test-results'
+                    unstash suiteName
                     echo 'After unstash'
-                    def allureResults = []
-                    allureResults << [
-                        path: 'test-results'
-                    ]
-                    allure(includeProperties: false, results: allureResults)
-                    def archiveFolder = 'test-results'
-                    //junit testResults: 'test-results/**/*.xml', allowEmptyResults: true
-                    def results = junit(
-                        testResults: "${archiveFolder}/**/*.xml",
-                        testDataPublishers: [[$class: 'AttachmentPublisher']],
-                        allowEmptyResults: true,
-                        skipPublishingChecks: true)
-                    stashTestResults(results, suiteName, 1, archiveFolder)
                     reportTestResultsForSuite(suiteName, 1)
                 }
 
-                publishHTML([
-                    reportDir: 'src/minimal-node-app/test-results/playwright/report',
-                    reportFiles: 'index.html',
-                    reportName: 'Playwright Report',
-                    allowMissing: true,
-                    keepAll: true,
-                    alwaysLinkToLastBuild: true,
-                    useWrapperFileDirectly: true
-                ])
+                // publishHTML([
+                //     reportDir: 'src/minimal-node-app/test-results/playwright/report',
+                //     reportFiles: 'index.html',
+                //     reportName: 'Playwright Report',
+                //     allowMissing: true,
+                //     keepAll: true,
+                //     alwaysLinkToLastBuild: true,
+                //     useWrapperFileDirectly: true
+                // ])
 
-                publishHTML([
-                    reportDir: 'src/test-html',
-                    reportFiles: 'test-html.html',
-                    reportName: 'LEADTOOLS Website',
-                    allowMissing: true,
-                    keepAll: true,
-                    alwaysLinkToLastBuild: true,
-                    useWrapperFileDirectly: true
-                ])
+                // publishHTML([
+                //     reportDir: 'src/test-html',
+                //     reportFiles: 'test-html.html',
+                //     reportName: 'LEADTOOLS Website',
+                //     allowMissing: true,
+                //     keepAll: true,
+                //     alwaysLinkToLastBuild: true,
+                //     useWrapperFileDirectly: true
+                // ])
 
                 publishChecks(
-                    name: 'ci/jenkins: ' + suite,
+                    name: 'ci/jenkins: ' + suiteName,
 
-                    title: env.CHANGE_ID ? "[PR #${env.CHANGE_ID}] ${suite}" : suite,
+                    title: env.CHANGE_ID ? "[PR #${env.CHANGE_ID}] ${suiteName}" : suiteName,
 
                     summary: """
                     Summary goes here.
