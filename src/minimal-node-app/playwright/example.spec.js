@@ -47,3 +47,8 @@ test('Download PDF directly', async ({ request }, testInfo) => {
 
   console.log('PDF saved as downloaded-document.pdf');
 });
+
+test('Intentional failure test', async () => {
+  // This assertion is guaranteed to fail
+  expect(true).toBe(false);
+});
