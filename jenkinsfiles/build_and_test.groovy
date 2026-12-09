@@ -114,10 +114,12 @@ def reportTestResultsForSuite(String suite, int maxShards) {
                         if (results.failCount.toInteger() > 0 && checkText.isEmpty()) {
                             checkText =
                             """${suite} - Shard ${results.failShard}
-                            ## Test:
+                            *Test*:
                             `${results.firstFailure}`
-                            ## Error:
-                            ```${results.failMessage}```
+                            *Error*:
+                            ```
+                            ${results.failMessage}
+                            ```
                             """.stripIndent()
                         }
                     } catch (e) {
