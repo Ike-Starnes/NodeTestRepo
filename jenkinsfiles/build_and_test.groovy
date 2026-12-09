@@ -7,7 +7,7 @@ pipeline {
         docker {
             image 'mcr.microsoft.com/playwright:v1.63.0-noble'
             // Optional: Uncomment the line below if your Jenkins controller requires a specific node label to run Docker
-            // label 'linux_fleet' 
+            // label 'linux_fleet'
         }
     }
 
@@ -16,6 +16,8 @@ pipeline {
         disableConcurrentBuilds()
         timeout(time: 5, unit: 'MINUTES')
         skipDefaultCheckout()
+        // Optional: Uncomment below if your Jenkins GitHub Branch Source plugin version supports disabling default checks via pipeline options
+        // disableGitHubStatus()
     }
 
     environment {
@@ -45,19 +47,15 @@ pipeline {
             steps {
                 dir('src/minimal-node-app') {
                     script {
+                        def suiteName = 'Playwright Tests'
+                        def archiveFolder = 'test-results'
                         try {
                             sh 'npm run test:all'
-                        } catch (e) {
-                            def suiteName = 'Playwright Tests'
-
-                            //junit testResults: 'test-results/**/*.xml', allowEmptyResults: true
-                            //stash name: 'test-results', includes: "test-results/**/*", allowEmpty: true
-                        
+                        } finally {
                             sh '''
                                 echo "===== TEST RESULTS ====="
-                                find test-results -type f | sort
+                                find test-results -type f | sort || true
                             '''
-                            def archiveFolder = 'test-results'
                             def results = junit(
                                 testResults: "${archiveFolder}/**/*.xml",
                                 testDataPublishers: [[$class: 'AttachmentPublisher']],
@@ -65,7 +63,6 @@ pipeline {
                                 skipPublishingChecks: true
                             )
                             stashTestResults(results, suiteName, 1, archiveFolder)
-
                             publishHTML([
                                 reportDir: 'test-results/playwright/report',
                                 reportFiles: 'index.html',
@@ -75,8 +72,6 @@ pipeline {
                                 alwaysLinkToLastBuild: true,
                                 useWrapperFileDirectly: true
                             ])
-
-                            throw e
                         }
                     }
                 }
@@ -86,51 +81,7 @@ pipeline {
     post {
         always {
             script {
-                def suiteName = 'Playwright Tests'
-                dir('unstash') {
-                    echo 'Before unstash'
-                    unstash suiteName
-                    echo 'After unstash'
-                    reportTestResultsForSuite(suiteName, 1)
-                }
-
-                // publishHTML([
-                //     reportDir: 'src/minimal-node-app/test-results/playwright/report',
-                //     reportFiles: 'index.html',
-                //     reportName: 'Playwright Report',
-                //     allowMissing: true,
-                //     keepAll: true,
-                //     alwaysLinkToLastBuild: true,
-                //     useWrapperFileDirectly: true
-                // ])
-
-                // publishHTML([
-                //     reportDir: 'src/test-html',
-                //     reportFiles: 'test-html.html',
-                //     reportName: 'LEADTOOLS Website',
-                //     allowMissing: true,
-                //     keepAll: true,
-                //     alwaysLinkToLastBuild: true,
-                //     useWrapperFileDirectly: true
-                // ])
-
-                publishChecks(
-                    name: 'ci/jenkins: ' + suiteName,
-
-                    title: env.CHANGE_ID ? "[PR #${env.CHANGE_ID}] ${suiteName}" : suiteName,
-
-                    summary: """
-                    Summary goes here.
-                    """.stripIndent(),
-
-                    text: checkText ? "## First Failure\n\n${checkText}" : "All tests passed.",
-
-                    status: 'COMPLETED',
-
-                    conclusion: (failCount > 0 || incompleteResults)
-                        ? 'FAILURE'
-                        : 'SUCCESS',
-                )
+                reportTestResultsForSuite('Playwright Tests', 1)
             }
         }
     }
@@ -159,13 +110,12 @@ def reportTestResultsForSuite(String suite, int maxShards) {
                         passCount += results.passCount.toInteger()
                         failCount += results.failCount.toInteger()
                         skipCount += results.skipCount.toInteger()
-                        if(results.failCount.toInteger() > 0 && checkText.isEmpty()) {
+
+                        if (results.failCount.toInteger() > 0 && checkText.isEmpty()) {
                             checkText =
                             """Shard ${results.failShard}
-                            Test:
-                            ${results.firstFailure}
-                            Error:
-                            ${results.failMessage}
+                            Test: ${results.firstFailure}
+                            Error: ${results.failMessage}
                             """.stripIndent()
                         }
                     } catch (e) {
@@ -177,33 +127,24 @@ def reportTestResultsForSuite(String suite, int maxShards) {
 
             def incompleteResults = !missingShards.isEmpty()
             if (incompleteResults) {
-                checkText =
-                    (checkText ? checkText + "\n\n" : "") +
-                    """
+                checkText = (checkText ? checkText + "\n\n" : "") + """
                     Results could not be collected from shard(s): ${missingShards.join(', ')}
                     A shard terminated before publishing results.
-                    """.stripIndent()
+                """.stripIndent()
             }
 
-            publishChecks( name: 'ci/jenkins: ' + suite,
-                title: env.CHANGE_ID
-                    ? "[PR #${env.CHANGE_ID}] ${suite}"
-                    : suite,
-
+            publishChecks(
+                name: 'ci/jenkins: ' + suite,
+                title: env.CHANGE_ID ? "[PR #${env.CHANGE_ID}] ${suite}" : suite,
                 summary: """
                     Passed: ${passCount}
                     Failed: ${failCount}
                     Skipped: ${skipCount}
                     Total: ${totalCount}
                 """.stripIndent(),
-
                 text: checkText ? "## First Failure\n\n${checkText}" : "All tests passed.",
-
                 status: 'COMPLETED',
-
-                conclusion: (failCount > 0 || incompleteResults)
-                    ? 'FAILURE'
-                    : 'SUCCESS',
+                conclusion: (failCount > 0 || incompleteResults) ? 'FAILURE' : 'SUCCESS'
             )
         } finally {
             deleteDir()
@@ -226,13 +167,13 @@ def stashTestResults(def results, String suiteName, int shardNumber, String arch
     def resultsStash = "${normalizedSuiteName}-${shardNumber}-results"
     def resultsFile = "${resultsStash}.json"
 
-    if(results.failCount > 0) {
+    if (results.failCount > 0) {
         def firstFailure = ''
         def failMessage = ''
         def xmlFiles = findFiles(glob: "${archiveFolder}/**/*.xml")
+
         if (xmlFiles.length > 0) {
             def xml = readFile(file: xmlFiles[0].path)
-
             def match = (xml =~ /(?s)<testcase\b[^>]*name="([^"]+)"[^>]*>.*?<failure\b[^>]*message="([^"]+)"[^>]*>(.*?)<\/failure>/)
             if (match.find()) {
                 firstFailure = match.group(1)
@@ -246,25 +187,23 @@ def stashTestResults(def results, String suiteName, int shardNumber, String arch
             } else {
                 failMessage = 'A failed test was reported, but its failure details could not be parsed from the JUnit XML'
             }
-        }
-        else {
+        } else {
             failMessage = 'JUnit XML report was not found'
         }
 
         writeJSON(
             file: resultsFile,
             json: [
-                passCount : results.passCount,
-                failCount : results.failCount,
-                skipCount : results.skipCount,
-                totalCount: results.totalCount,
+                passCount   : results.passCount,
+                failCount   : results.failCount,
+                skipCount   : results.skipCount,
+                totalCount  : results.totalCount,
                 firstFailure: firstFailure,
                 failMessage : failMessage,
-                failShard: shardNumber,
+                failShard   : shardNumber,
             ]
         )
-    }
-    else {
+    } else {
         writeJSON(
             file: resultsFile,
             json: [
@@ -275,6 +214,7 @@ def stashTestResults(def results, String suiteName, int shardNumber, String arch
             ]
         )
     }
+
     echo "Stashing result file ${pwd()}/${resultsFile}"
     stash name: resultsStash, includes: resultsFile
 }
